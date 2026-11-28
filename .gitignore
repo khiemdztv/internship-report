@@ -1,0 +1,10 @@
+# Dữ liệu và kết quả không đưa lên kho công khai (dữ liệu xuất từ hệ thống của khách hàng, đã ẩn danh nhưng vẫn
+# thuộc phạm vi bảo mật của dự án; bảng tra data/private tuyệt đối không chia sẻ)
+data/
+outputs/
+# Tệp tạm, bản kiểm tra hình và dữ liệu thử của công cụ dựng báo cáo
+__pycache__/
+*.pyc
+tools/_*/
+# Chứa thông tin cá nhân (MSSV, lớp, người hướng dẫn) – chỉ dùng cục bộ
+tools/tao_nhat_ky.py

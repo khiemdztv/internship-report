@@ -1,0 +1,81 @@
+# Mọi đường dẫn và giả định của đề tài đặt ở đây (xem Ke_hoach_thuc_hien_de_tai.md)
+paths:
+  raw_sales: ../data-TieuLuan/data-TieuLuan/Quản lý bán hàng/Danh-sachdon-hang-ban-theo-NPP
+  raw_interk: ../Inter-K
+  processed: data/processed
+  private: data/private        # bảng tra mã gốc <-> mã ẩn danh, KHÔNG nộp kèm báo cáo
+  reference: data/reference
+  experiments: data/experiments   # bảng nhãn các lần chạy + 1 bộ dữ liệu mẫu
+
+files:
+  header: DanhSachDonHangBanTheoNpp.xlsx
+  detail: DanhSachChiTietDonHang.xlsx
+  trip: BangKeChonHangXuatTheoNVGH_01_01_2026-27_09_2026.xlsx
+  issue: Issue_04_0509.xlsx
+  process_compare: Process_Compare report.xlsm
+
+seed: 2026
+
+# Bước 2 – chèn lỗi có kiểm soát (xem src/inject.py)
+inject:
+  ty_le: [0.01, 0.03, 0.05]   # kịch bản A: tỷ lệ đơn bị chèn lỗi
+  so_seed_a: 20
+  so_seed_b: 10               # kịch bản B: mỗi loại lỗi
+  so_ca_b: 50                 # kịch bản B: số ca mỗi lần chạy, nửa dễ nửa khó
+  ty_le_kho: 0.5              # kịch bản A: tỷ lệ ca khó
+  ty_le_hop_le: 0.01          # bất thường hợp lệ H1/H2 mỗi lần chạy (theo số đơn)
+
+# M1 – bộ quy tắc nghiệp vụ (xem src/rules.py)
+rules:
+  sai_so_tien: 1.0            # đồng – ngưỡng làm tròn khi so sánh tiền
+  sai_so_sl: 1.0e-6           # sai số khi so sánh số lượng
+  cua_so_trung_phut: 15       # cùng cửa hàng, cùng giỏ hàng, tạo cách đơn trước <= 15 phút -> đơn trùng
+  nguong_canh_bao: 1          # cảnh báo khi tổng mức nghiêm trọng >= ngưỡng
+
+# M2, M3, M5 – thống kê, học máy, so khớp gần đúng (xem src/detect_ml.py, outputs/dev_ml_log.md)
+# Mọi giá trị chọn trên tập phát triển (kịch bản A, seed 1–5).
+ml:
+  m2:
+    nguong_z: 3.5             # ngưỡng |robust z| (Iglewicz & Hoaglin, 1993)
+    min_qs_gia: 3             # SKU cần >= 3 dòng bán để lấy trung vị giá
+    min_qs_sl: 5              # nhóm (cửa hàng, SKU) / SKU / nhóm SKU cần >= 5 quan sát
+    min_qs_gt: 5              # cửa hàng cần >= 5 đơn để lấy trung vị giá trị đơn
+    mad_min_gia: 0.02         # sàn MAD trên thang log: |z| = 3,5 khi lệch giá ~10%
+    mad_min_sl: 0.20          # |z| = 3,5 khi SL gấp ~2,8 lần mức điển hình
+    mad_min_gt: 0.20          # như trên cho giá trị đơn
+    gia_lap_min: 3            # mức giá lặp ở >= 3 đơn của cùng SKU = một mức của bảng giá (0 = tắt)
+    gia_nhom: false           # SKU < 3 dòng: không lùi về giá/kg của nhóm SKU
+    sl_mot_phia: true         # SL và giá trị đơn: chỉ cảnh báo phía LỚN
+  m3:
+    contamination: 0.03
+    if_n_estimators: 300
+    if_max_samples: 1024
+    lof_k: 20
+    random_state: 2026
+    dac_trung: [gia_lech_max, sl_lech_max, sl_lech_noi_bo, gia_tri_ch, so_dong, cx_lech, so_hoc_lech]   # bộ C4
+  m5:
+    nguong_dc: 85             # token_sort_ratio >= 85 -> cùng địa chỉ, khác cách viết
+    cua_so_phut: 15           # đơn trùng: cùng cửa hàng, tạo cách nhau <= 15 phút (= R19; chọn trên tập phát triển, xem dev_m4_log.md)
+    nguong_jaccard: 0.8       # Jaccard tập SKU (kể cả cờ hàng KM)
+    nguong_cosine: 0.9        # cosine vector số lượng lẻ
+  m4:                         # mô hình kết hợp 2 tầng (src/combine.py, outputs/dev_m4_log.md)
+    thanh_phan: [M2, M3-LOF, M5]   # phương pháp con của tầng 2 (bỏ M3-IF: cùng đặc trưng với LOF, kém hơn trên tập phát triển)
+    trong_so: {M2: 1.0, M3-IF: 1.0, M3-LOF: 1.0, M5: 1.0}   # chỉ dùng khi cach_gop = tb
+    cach_gop: max             # max | tb (trung bình có trọng số) của thứ hạng phần trăm
+    nguong_tang2: 0.995       # cảnh báo tầng 2 khi điểm gộp >= 0,995 (đơn thuộc 0,5% đáng ngờ nhất của >= 1 PP con)
+    hang_trong_tang2: false   # false: thứ hạng tính trên mọi đơn của lần chạy; true: chỉ trên đơn không vi phạm M1
+
+# Quy đổi hiệu quả kinh doanh (Chương 3, công thức 3.6) – ƯỚC LƯỢNG THEO GIẢ ĐỊNH, chưa đo trực tiếp
+kinh_doanh:
+  # phút kiểm tra thủ công một đơn (t_d) và phút xử lý một cảnh báo (t_c) theo 3 kịch bản
+  kich_ban:
+    thap: {t_d: 0.5, t_c: 2}
+    trung_binh: {t_d: 1.0, t_c: 3}
+    cao: {t_d: 2.0, t_c: 5}
+  so_ngay_thang: 30.44        # số ngày bình quân một tháng (365,25/12) để quy đổi số đơn/tháng
+  so_kho: 273                 # quy mô nhân rộng: số kho trong báo cáo Process_Compare
+  gio_cong_thang: 176         # giờ làm việc một nhân sự/tháng (8 giờ × 22 ngày) để quy ra số nhân sự tương đương
+  ty_le_loi_co_so: 0.03       # tỷ lệ đơn có sai lệch dùng cho kịch bản cơ sở (kịch bản A 3%)
+  phut_moi_canh_bao_k: 3      # t_c dùng để quy k (năng lực kiểm tra) ra giờ
+  k_chinh: 50                 # năng lực kiểm tra chính: 50 cảnh báo/kỳ dữ liệu ≈ 2,5 giờ với 3 phút/cảnh báo
+  k_ds: [25, 50, 100, 200]
